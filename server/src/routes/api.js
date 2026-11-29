@@ -3,6 +3,11 @@ import mongoose from 'mongoose';
 import { Ingredient, Flavour, Sale, StockMovement, Purchase, Expense, Investment, INVESTMENT_CATEGORIES } from '../models/index.js';
 
 const router = Router();
+const salePackages = {
+  Glass: { volumeMl: 250 },
+  '500 ml bottle': { volumeMl: 500, price: 60, ingredientName: '500 ml Bottle' },
+  '1 L bottle': { volumeMl: 1000, price: 110, ingredientName: '1 L Bottle' }
+};
 const num = (v, label) => {
   const n = Number(v);
   if (!Number.isFinite(n) || n < 0) throw Object.assign(new Error(`${label} must be a non-negative number`), { status: 400 });
@@ -60,28 +65,82 @@ router.post('/sales', async (req,res) => {
   for (const line of req.body.items) {
     const flavour = await Flavour.findById(line.flavour).populate('recipe.ingredient');
     if (!flavour || !flavour.active) throw Object.assign(new Error('A selected flavour is unavailable'), {status:400});
+    const packageType = line.package || 'Glass';
+    const packageDetails = salePackages[packageType];
+    if (!packageDetails) throw Object.assign(new Error('Unknown package option'), {status:400});
     const quantity = Number(line.quantity);
     if (!Number.isInteger(quantity) || quantity < 1) throw Object.assign(new Error('Quantity must be a positive whole number'), {status:400});
+    const volumeMultiplier = packageDetails.volumeMl / salePackages.Glass.volumeMl;
     let ingredientCost = 0;
     for (const recipeLine of flavour.recipe) {
+      if (packageType !== 'Glass' && ['cup', 'straw'].includes(recipeLine.ingredient.name.trim().toLowerCase())) continue;
       const id = String(recipeLine.ingredient._id);
       if (!touched.has(id)) touched.set(id, await Ingredient.findById(id));
       const ingredient = touched.get(id);
       if (!ingredient || !ingredient.active) throw Object.assign(new Error(`Ingredient missing for ${flavour.name}`), {status:400});
-      const required = recipeLine.quantity * quantity;
+      const required = recipeLine.quantity * quantity * volumeMultiplier;
       if (ingredient.stock + 1e-9 < required) throw Object.assign(new Error(`Insufficient ${ingredient.name}. Required ${required} ${ingredient.unit}, available ${ingredient.stock} ${ingredient.unit}.`), {status:400});
       ingredient.stock -= required;
       ingredientCost += required * ingredient.unitCost;
-      movements.push({ingredient:ingredient._id,ingredientName:ingredient.name,type:'Sale',quantity:-required,balanceAfter:ingredient.stock,unit:ingredient.unit,note:`${quantity} x ${flavour.name}`});
+      movements.push({ingredient:ingredient._id,ingredientName:ingredient.name,type:'Sale',quantity:-required,balanceAfter:ingredient.stock,unit:ingredient.unit,note:`${quantity} x ${flavour.name} (${packageType})`});
     }
-    const lineTotal = flavour.price * quantity;
+    if (packageDetails.ingredientName) {
+      const bottle = await Ingredient.findOne({ name: packageDetails.ingredientName });
+      if (!bottle || !bottle.active) throw Object.assign(new Error(`${packageDetails.ingredientName} inventory is unavailable`), {status:400});
+      const id = String(bottle._id);
+      if (!touched.has(id)) touched.set(id, bottle);
+      const ingredient = touched.get(id);
+      if (ingredient.stock + 1e-9 < quantity) throw Object.assign(new Error(`Insufficient ${ingredient.name}. Required ${quantity} ${ingredient.unit}, available ${ingredient.stock} ${ingredient.unit}.`), {status:400});
+      ingredient.stock -= quantity;
+      ingredientCost += quantity * ingredient.unitCost;
+      movements.push({ingredient:ingredient._id,ingredientName:ingredient.name,type:'Sale',quantity:-quantity,balanceAfter:ingredient.stock,unit:ingredient.unit,note:`${quantity} x ${flavour.name} (${packageType})`});
+    }
+    const unitPrice = packageDetails.price ?? flavour.price;
+    const lineTotal = unitPrice * quantity;
     total += lineTotal; totalIngredientCost += ingredientCost;
-    saleItems.push({flavour:flavour._id,flavourName:flavour.name,quantity,unitPrice:flavour.price,lineTotal,ingredientCost});
+    saleItems.push({flavour:flavour._id,flavourName:flavour.name,package:packageType,quantity,unitPrice,lineTotal,ingredientCost});
   }
   for (const ingredient of touched.values()) await ingredient.save();
-  await StockMovement.create(movements);
   const created = await Sale.create({items:saleItems,total,totalIngredientCost,paymentMethod:req.body.paymentMethod || 'Cash',note:req.body.note || ''});
+  await StockMovement.create(movements.map(movement => ({ ...movement, reference:String(created._id) })));
+  created.inventoryMovementsTracked = true;
+  await created.save();
   res.status(201).json(created);
+});
+
+router.delete('/sales/:id', async (req,res) => {
+  const sale = await Sale.findById(req.params.id);
+  if (!sale) throw Object.assign(new Error('Sale not found'), {status:404});
+  if (!sale.inventoryMovementsTracked) throw Object.assign(new Error('This older sale has no linked inventory movements and cannot be safely deleted.'), {status:400});
+
+  const movements = await StockMovement.find({ reference:String(sale._id), type:'Sale' });
+  const touched = new Map(), reversals = [];
+  for (const movement of movements) {
+    const id = String(movement.ingredient);
+    if (!touched.has(id)) {
+      const ingredient = await Ingredient.findById(id);
+      if (!ingredient) throw Object.assign(new Error(`Inventory item missing for ${movement.ingredientName}; sale was not deleted.`), {status:400});
+      touched.set(id, ingredient);
+    }
+    const ingredient = touched.get(id);
+    const restored = -movement.quantity;
+    ingredient.stock += restored;
+    reversals.push({
+      ingredient:ingredient._id,
+      ingredientName:ingredient.name,
+      type:'Adjustment',
+      quantity:restored,
+      balanceAfter:ingredient.stock,
+      unit:ingredient.unit,
+      reference:String(sale._id),
+      note:`Reversal of deleted sale ${sale._id}`
+    });
+  }
+  for (const ingredient of touched.values()) await ingredient.save();
+  if (reversals.length) await StockMovement.create(reversals);
+  await StockMovement.deleteMany({ reference:String(sale._id), type:'Sale' });
+  await sale.deleteOne();
+  res.json({success:true});
 });
 
 router.get('/purchases', async (req,res) => res.json(await Purchase.find().sort({purchasedAt:-1}).limit(100)));

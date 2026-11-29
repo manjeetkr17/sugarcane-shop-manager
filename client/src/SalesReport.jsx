@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import { CalendarRange, TrendingUp, ShoppingCart, Receipt, ChartNoAxesCombined } from 'lucide-react';
+import { CalendarRange, TrendingUp, ShoppingCart, Receipt, ChartNoAxesCombined, Trash2 } from 'lucide-react';
 import { BarChart,Bar,XAxis,YAxis,Tooltip,ResponsiveContainer,CartesianGrid } from 'recharts';
 import {api} from './api';
 
@@ -20,15 +20,22 @@ export default function SalesReport(){
  const init=presets[3][1]();
  const [mode,setMode]=useState('This month'),[range,setRange]=useState(init),[draft,setDraft]=useState(init);
  const [month,setMonth]=useState(init.from.slice(0,7));
- const [report,setReport]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState('');
+ const [report,setReport]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState(''),[deleting,setDeleting]=useState(null),[refreshKey,setRefreshKey]=useState(0);
 
  useEffect(()=>{let live=true;setLoading(true);setError('');
   api.get(`/reports/sales?from=${range.from}&to=${range.to}`).then(r=>live&&setReport(r)).catch(e=>live&&setError(e.message)).finally(()=>live&&setLoading(false));
-  return()=>{live=false}},[range.from,range.to]);
+  return()=>{live=false}},[range.from,range.to,refreshKey]);
 
  const pick=(name,fn)=>{const r=fn();setMode(name);setRange(r);setDraft(r);setMonth(r.from.slice(0,7))};
  const pickMonth=v=>{if(!v)return;const [y,m]=v.split('-').map(Number);const r=monthRange(y,m-1);setMonth(v);setMode('Month');setRange(r);setDraft(r)};
  const applyCustom=e=>{e.preventDefault();if(draft.from>draft.to)return setError('From date must be on or before To date');setMode('Custom');setRange({...draft})};
+ const removeSale=async sale=>{
+  if(!window.confirm(`Delete this sale of ${money(sale.total)}? Its inventory usage will be reversed.`))return;
+  setDeleting(sale._id);setError('');
+  try{await api.del(`/sales/${sale._id}`);setRefreshKey(key=>key+1)}
+  catch(err){setError(err.message)}
+  finally{setDeleting(null)}
+ };
 
  const s=report?.summary;
  const fmtDate=d=>new Date(d+'T00:00:00').toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'});
@@ -61,7 +68,7 @@ export default function SalesReport(){
     <div className="panel"><div className="panel-head"><div><h3>Payment methods</h3><p>How customers paid</p></div></div>{report.payments.length?report.payments.map(p=><div className="rank-row" key={p.method}><b className="grow">{p.method}</b><span>{p.orders} orders · {money(p.revenue)}</span></div>):<div className="empty-state">No payments in this period.</div>}</div>
    </div>
    <div className="panel"><div className="panel-head"><div><h3>{report.groupBy==='day'?'Daily':'Monthly'} breakdown</h3><p>Revenue, cost and expenses per {report.groupBy}</p></div></div><div className="table-wrap"><table><thead><tr><th>{report.groupBy==='day'?'Date':'Month'}</th><th>Orders</th><th>Drinks</th><th>Revenue</th><th>Ingredient cost</th><th>Expenses</th><th>Net</th></tr></thead><tbody>{[...report.series].reverse().filter(b=>b.orders||b.expenses).map(b=><tr key={b.key}><td><b>{b.label}</b></td><td>{b.orders}</td><td>{b.cups}</td><td>{money(b.revenue)}</td><td>{money(b.ingredientCost)}</td><td>{money(b.expenses)}</td><td><b>{money(b.revenue-b.ingredientCost-b.expenses)}</b></td></tr>)}</tbody><tfoot><tr><td><b>Total</b></td><td><b>{s.orders}</b></td><td><b>{s.cups}</b></td><td><b>{money(s.revenue)}</b></td><td><b>{money(s.ingredientCost)}</b></td><td><b>{money(s.expenses)}</b></td><td><b>{money(s.netResult)}</b></td></tr></tfoot></table></div></div>
-   <div className="panel"><div className="panel-head"><div><h3>Sales in period</h3><p>{report.sales.length<s.orders?`Showing latest ${report.sales.length} of ${s.orders}`:`${s.orders} orders`}</p></div></div>{report.sales.length?<div className="table-wrap report-sales"><table><thead><tr><th>Date / time</th><th>Items</th><th>Payment</th><th>Total</th></tr></thead><tbody>{report.sales.map(x=><tr key={x._id}><td>{new Date(x.soldAt).toLocaleString('en-IN')}</td><td>{x.items.map(i=>`${i.quantity} × ${i.flavourName}`).join(', ')}</td><td>{x.paymentMethod}</td><td><b>{money(x.total)}</b></td></tr>)}</tbody></table></div>:<div className="empty-state">No sales recorded in this period.</div>}</div>
+   <div className="panel"><div className="panel-head"><div><h3>Sales in period</h3><p>{report.sales.length<s.orders?`Showing latest ${report.sales.length} of ${s.orders}`:`${s.orders} orders`}</p></div></div>{report.sales.length?<div className="table-wrap report-sales"><table><thead><tr><th>Date / time</th><th>Items</th><th>Payment</th><th>Total</th><th></th></tr></thead><tbody>{report.sales.map(x=><tr key={x._id}><td>{new Date(x.soldAt).toLocaleString('en-IN')}</td><td>{x.items.map(i=>`${i.quantity} × ${i.flavourName}${i.package&&i.package!=='Glass'?` (${i.package})`:''}`).join(', ')}</td><td>{x.paymentMethod}</td><td><b>{money(x.total)}</b></td><td className="row-actions">{x.inventoryMovementsTracked&&<button className="remove" title="Delete sale and restore inventory" disabled={deleting===x._id} onClick={()=>removeSale(x)}><Trash2 size={15}/></button>}</td></tr>)}</tbody></table></div>:<div className="empty-state">No sales recorded in this period.</div>}</div>
   </div>}
  </section>;
 }
