@@ -22,6 +22,7 @@ const saleSchema = new Schema({
   items: [{
     flavour: { type: Schema.Types.ObjectId, ref: 'Flavour' },
     flavourName: String,
+    package: { type: String, enum: ['Glass', '500 ml bottle', '1 L bottle'], default: 'Glass' },
     quantity: Number,
     unitPrice: Number,
     lineTotal: Number,
@@ -29,6 +30,7 @@ const saleSchema = new Schema({
   }],
   total: Number,
   totalIngredientCost: Number,
+  inventoryMovementsTracked: { type: Boolean, default: false },
   paymentMethod: { type: String, enum: ['Cash', 'UPI', 'Card', 'Other'], default: 'Cash' },
   note: String,
   soldAt: { type: Date, default: Date.now }
