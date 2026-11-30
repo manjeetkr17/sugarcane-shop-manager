@@ -23,7 +23,17 @@ router.post('/ingredients', async (req,res) => {
   if (item.stock) await StockMovement.create({ ingredient:item._id, ingredientName:item.name, type:'Adjustment', quantity:item.stock, balanceAfter:item.stock, unit:item.unit, note:'Opening stock' });
   res.status(201).json(item);
 });
-router.put('/ingredients/:id', async (req,res) => res.json(await Ingredient.findByIdAndUpdate(req.params.id, req.body, { new:true, runValidators:true })));
+router.put('/ingredients/:id', async (req,res) => {
+  // Stock is changed only via adjustments, purchases and sales so every change is logged.
+  const data = {};
+  if (req.body.name !== undefined) { data.name = String(req.body.name).trim(); if (!data.name) throw Object.assign(new Error('Name is required'), {status:400}); }
+  if (req.body.unit !== undefined) { data.unit = String(req.body.unit).trim(); if (!data.unit) throw Object.assign(new Error('Unit is required'), {status:400}); }
+  if (req.body.reorderLevel !== undefined) data.reorderLevel = num(req.body.reorderLevel, 'Reorder level');
+  if (req.body.unitCost !== undefined) data.unitCost = num(req.body.unitCost, 'Unit cost');
+  const item = await Ingredient.findByIdAndUpdate(req.params.id, data, { new:true, runValidators:true });
+  if (!item) throw Object.assign(new Error('Ingredient not found'), {status:404});
+  res.json(item);
+});
 router.delete('/ingredients/:id', async (req,res) => {
   const used = await Flavour.exists({ 'recipe.ingredient': req.params.id });
   if (used) return res.status(400).json({ message:'Ingredient is used in a recipe. Remove it from recipes first.' });
