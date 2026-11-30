@@ -1,4 +1,4 @@
-# Sugarcane Shop Manager
+# Cane Theory — Sugarcane Shop Manager
 
 A localhost-ready MVP for managing a sugarcane juice shop. It includes a React dashboard, Node.js/Express API, MongoDB persistence, recipe-based ingredient deduction, purchase and stock adjustments, sales, expenses, and business analytics.
 
