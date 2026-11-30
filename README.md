@@ -99,9 +99,17 @@ sugarcane-shop/
 
 Open **Inventory** and add ingredients such as sugarcane, lemon, ginger, mint, ice, cups, and straws. Choose a consistent unit for each ingredient (for example, kg, g, ml, piece). Set the reorder level to receive low-stock warnings.
 
+### Edit inventory items
+
+Open **Inventory** and click the pencil icon on a row in **Current inventory**. The form loads the item so you can change its name, unit, reorder level or unit cost, then click **Update ingredient** (or **Cancel**). Stock is read-only here so every stock change is recorded in the history — use **Stock adjustment / wastage** or **Purchases** instead. Don't rename Cup, Straw, 500 ml Bottle or 1 L Bottle: bottle sales find them by name.
+
 ### Configure flavours and recipes
 
 Open **Flavours** and create each drink. Add the quantity of each ingredient consumed per serving. Example: a 300 ml classic drink might consume 0.35 kg raw sugarcane, 0.3 piece cup, and 0.3 piece straw. These are example values only; measure your actual yield and serving sizes.
+
+Hover over (or tap) the "recipe ingredients" text of a flavour in **Your menu** to see its ingredients, quantity per serving and cost of each.
+
+To change an existing flavour, click the pencil icon next to it in **Your menu**. The form loads that flavour's name, price, description and recipe; add, change or remove ingredients and click **Update flavour** (or **Cancel** to go back to creating a new one). Recipe changes apply to future sales only — past sales keep the ingredient cost recorded when they were made.
 
 **Important:** Recipe quantities and ingredient stock must use the same unit. The app does not automatically convert kg to grams or litres to millilitres. If you store sugarcane in kg, enter recipe usage in kg.
 
@@ -177,7 +185,7 @@ Base URL: `http://localhost:5000/api`
 | GET | `/health` | Health check |
 | GET | `/dashboard` | Dashboard summary |
 | GET/POST | `/ingredients` | List/create ingredients |
-| PUT/DELETE | `/ingredients/:id` | Update/delete ingredient |
+| PUT/DELETE | `/ingredients/:id` | Update (name, unit, reorder level, unit cost — not stock)/delete ingredient |
 | POST | `/ingredients/:id/adjust` | Record wastage/adjustment |
 | GET/POST | `/flavours` | List/create flavours |
 | PUT/DELETE | `/flavours/:id` | Update/delete flavour |
