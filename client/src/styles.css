@@ -9,3 +9,4 @@
 .menu-row.editing{background:#f3faf4;border-radius:10px;padding-left:8px;padding-right:8px}.menu-row .remove:hover{color:#237543}
 .recipe-tip{position:relative;cursor:help;text-decoration:underline dotted;text-underline-offset:2px;outline:none}.recipe-pop{display:none;position:absolute;left:0;top:calc(100% + 6px);z-index:15;min-width:240px;background:#173d27;color:#e6f2e9;border-radius:9px;padding:8px 10px;box-shadow:0 8px 24px #102b1d40;font-size:11px;white-space:nowrap}.recipe-tip:hover .recipe-pop,.recipe-tip:focus .recipe-pop{display:block}.recipe-pop-row{display:grid;grid-template-columns:1fr auto auto;gap:12px;padding:4px 0;border-bottom:1px solid #ffffff1a}.recipe-pop-row:last-child{border-bottom:0}.recipe-pop-row span:nth-child(n+2){text-align:right;color:#a6d7b5}
 .menu-row .grow>b,.menu-row .grow>small{display:block}
+.line-price{display:flex!important;align-items:center;gap:4px}.line-price input{width:64px;padding:4px 6px;font-size:11px}

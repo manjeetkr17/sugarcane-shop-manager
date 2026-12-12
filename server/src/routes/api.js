@@ -4,14 +4,29 @@ import { Ingredient, Flavour, Sale, StockMovement, Purchase, Expense, Investment
 
 const router = Router();
 const salePackages = {
-  Glass: { volumeMl: 250 },
-  '500 ml bottle': { volumeMl: 500, price: 60, ingredientName: '500 ml Bottle' },
-  '1 L bottle': { volumeMl: 1000, price: 110, ingredientName: '1 L Bottle' }
+  Glass: { volumeMl: 250, stallKey: 'glass' },
+  '500 ml bottle': { volumeMl: 500, price: 60, ingredientName: '500 ml Bottle', stallKey: 'bottle500' },
+  '1 L bottle': { volumeMl: 1000, price: 110, ingredientName: '1 L Bottle', stallKey: 'bottle1000' }
+};
+const SALE_CHANNELS = ['Shop', 'Stall'];
+// Stall sales use the flavour's stall price for the package when one is set, otherwise the shop price.
+const unitPriceFor = (flavour, packageType, channel) => {
+  const pack = salePackages[packageType];
+  const stall = channel === 'Stall' ? flavour.stallPrices?.[pack.stallKey] : null;
+  return stall ?? pack.price ?? flavour.price;
 };
 const num = (v, label) => {
   const n = Number(v);
   if (!Number.isFinite(n) || n < 0) throw Object.assign(new Error(`${label} must be a non-negative number`), { status: 400 });
   return n;
+};
+const stallPricesData = body => {
+  const out = {};
+  for (const { stallKey } of Object.values(salePackages)) {
+    const v = body?.[stallKey];
+    out[stallKey] = v === undefined || v === null || v === '' ? null : num(v, 'Stall price');
+  }
+  return out;
 };
 const todayStart = () => { const d = new Date(); d.setHours(0,0,0,0); return d; };
 
@@ -54,11 +69,12 @@ router.post('/ingredients/:id/adjust', async (req,res) => {
 router.get('/flavours', async (req,res) => res.json(await Flavour.find().populate('recipe.ingredient').sort({name:1})));
 router.post('/flavours', async (req,res) => {
   const recipe = (req.body.recipe || []).map(r => ({ ingredient:r.ingredient, quantity:num(r.quantity,'Recipe quantity') }));
-  res.status(201).json(await Flavour.create({ name:req.body.name, description:req.body.description, price:num(req.body.price,'Price'), recipe }));
+  res.status(201).json(await Flavour.create({ name:req.body.name, description:req.body.description, price:num(req.body.price,'Price'), stallPrices:stallPricesData(req.body.stallPrices), recipe }));
 });
 router.put('/flavours/:id', async (req,res) => {
   const data = { ...req.body };
   if (data.recipe) data.recipe = data.recipe.map(r => ({ ingredient:r.ingredient?._id || r.ingredient, quantity:num(r.quantity,'Recipe quantity') }));
+  if (data.stallPrices !== undefined) data.stallPrices = stallPricesData(data.stallPrices);
   res.json(await Flavour.findByIdAndUpdate(req.params.id, data, {new:true, runValidators:true}).populate('recipe.ingredient'));
 });
 router.delete('/flavours/:id', async (req,res) => { await Flavour.findByIdAndUpdate(req.params.id,{active:false}); res.json({success:true}); });
@@ -69,6 +85,8 @@ router.get('/sales', async (req,res) => {
 });
 router.post('/sales', async (req,res) => {
   if (!Array.isArray(req.body.items) || !req.body.items.length) return res.status(400).json({message:'Add at least one item'});
+  const channel = req.body.channel || 'Shop';
+  if (!SALE_CHANNELS.includes(channel)) return res.status(400).json({message:'Unknown sales channel'});
   // Validate everything and compute stock changes in memory first, then write.
   let total = 0, totalIngredientCost = 0;
   const saleItems = [], movements = [], touched = new Map();
@@ -105,13 +123,15 @@ router.post('/sales', async (req,res) => {
       ingredientCost += quantity * ingredient.unitCost;
       movements.push({ingredient:ingredient._id,ingredientName:ingredient.name,type:'Sale',quantity:-quantity,balanceAfter:ingredient.stock,unit:ingredient.unit,note:`${quantity} x ${flavour.name} (${packageType})`});
     }
-    const unitPrice = packageDetails.price ?? flavour.price;
+    // At a stall the seller may type a custom price for a line; otherwise the saved price applies.
+    const customPrice = channel === 'Stall' && line.unitPrice !== undefined && line.unitPrice !== null && line.unitPrice !== '';
+    const unitPrice = customPrice ? num(line.unitPrice, 'Price') : unitPriceFor(flavour, packageType, channel);
     const lineTotal = unitPrice * quantity;
     total += lineTotal; totalIngredientCost += ingredientCost;
     saleItems.push({flavour:flavour._id,flavourName:flavour.name,package:packageType,quantity,unitPrice,lineTotal,ingredientCost});
   }
   for (const ingredient of touched.values()) await ingredient.save();
-  const created = await Sale.create({items:saleItems,total,totalIngredientCost,paymentMethod:req.body.paymentMethod || 'Cash',note:req.body.note || ''});
+  const created = await Sale.create({items:saleItems,total,totalIngredientCost,channel,paymentMethod:req.body.paymentMethod || 'Cash',note:req.body.note || ''});
   await StockMovement.create(movements.map(movement => ({ ...movement, reference:String(created._id) })));
   created.inventoryMovementsTracked = true;
   await created.save();
@@ -231,7 +251,7 @@ router.get('/reports/sales', async (req,res) => {
     buckets.set(keyOf(d), { key: keyOf(d), label, revenue: 0, orders: 0, cups: 0, ingredientCost: 0, expenses: 0 });
   }
 
-  const flavourMap = {}, paymentMap = {};
+  const flavourMap = {}, paymentMap = {}, channelMap = {};
   let revenue = 0, ingredientCost = 0, cups = 0;
   for (const s of sales) {
     const b = buckets.get(keyOf(s.soldAt));
@@ -240,6 +260,9 @@ router.get('/reports/sales', async (req,res) => {
     if (b) { b.revenue += s.total; b.orders += 1; b.cups += qty; b.ingredientCost += s.totalIngredientCost || 0; }
     const p = paymentMap[s.paymentMethod] ||= { method: s.paymentMethod, orders: 0, revenue: 0 };
     p.orders += 1; p.revenue += s.total;
+    const channel = s.channel || 'Shop';
+    const c = channelMap[channel] ||= { channel, orders: 0, revenue: 0, ingredientCost: 0 };
+    c.orders += 1; c.revenue += s.total; c.ingredientCost += s.totalIngredientCost || 0;
     for (const i of s.items) {
       const f = flavourMap[i.flavourName] ||= { name: i.flavourName, quantity: 0, revenue: 0, ingredientCost: 0 };
       f.quantity += i.quantity; f.revenue += i.lineTotal; f.ingredientCost += i.ingredientCost || 0;
@@ -268,6 +291,7 @@ router.get('/reports/sales', async (req,res) => {
     series,
     flavours: Object.values(flavourMap).sort((a, b) => b.revenue - a.revenue),
     payments: Object.values(paymentMap).sort((a, b) => b.revenue - a.revenue),
+    channels: Object.values(channelMap).sort((a, b) => b.revenue - a.revenue),
     sales: sales.slice(0, 500)
   });
 });

@@ -15,6 +15,12 @@ const flavourSchema = new Schema({
   description: String,
   price: { type: Number, required: true, min: 0 },
   active: { type: Boolean, default: true },
+  // Optional prices used when selling at a stall; null means "use the shop price".
+  stallPrices: {
+    glass: { type: Number, min: 0, default: null },
+    bottle500: { type: Number, min: 0, default: null },
+    bottle1000: { type: Number, min: 0, default: null }
+  },
   recipe: [{ ingredient: { type: Schema.Types.ObjectId, ref: 'Ingredient', required: true }, quantity: { type: Number, required: true, min: 0 } }]
 }, { timestamps: true });
 
@@ -31,6 +37,7 @@ const saleSchema = new Schema({
   total: Number,
   totalIngredientCost: Number,
   inventoryMovementsTracked: { type: Boolean, default: false },
+  channel: { type: String, enum: ['Shop', 'Stall'], default: 'Shop' },
   paymentMethod: { type: String, enum: ['Cash', 'UPI', 'Card', 'Other'], default: 'Cash' },
   note: String,
   soldAt: { type: Date, default: Date.now }
