@@ -9,10 +9,11 @@ A localhost-ready MVP for managing a sugarcane juice shop. It includes a React d
 - Raw-material inventory with units, opening stock, reorder levels, and current stock.
 - Purchases: add stock and retain purchase history/cost.
 - Sales: record multiple drinks in one order; stock is deducted from recipes automatically.
+- Stall pricing: switch New Sale between **Shop** and **Stall**; each flavour can have its own stall prices for Glass, 500 ml and 1 L, any item's price can be changed in a stall order, and every sale is tagged with where it happened.
 - Expenses: record operating expenses.
 - Stock adjustments and wastage: keep an auditable stock movement history.
 - Analytics: sales by flavour, ingredient usage, estimated gross profit, and daily sales.
-- Sales report: revenue, orders, profit, flavour and payment-method breakdowns for any month or custom date range, with daily or monthly charts.
+- Sales report: revenue, orders, profit, flavour, payment-method and shop-vs-stall breakdowns for any month or custom date range, with daily or monthly charts.
 - Investments: record one-time setup spending (machine, freezer, furniture, rent deposit, etc.) and track how much has been earned back, with a break-even estimate.
 - Low-stock alerts based on reorder levels.
 - Seed data for a quick first run.
@@ -111,11 +112,17 @@ Hover over (or tap) the "recipe ingredients" text of a flavour in **Your menu** 
 
 To change an existing flavour, click the pencil icon next to it in **Your menu**. The form loads that flavour's name, price, description and recipe; add, change or remove ingredients and click **Update flavour** (or **Cancel** to go back to creating a new one). Recipe changes apply to future sales only — past sales keep the ingredient cost recorded when they were made.
 
+### Set stall prices
+
+In the flavour form, fill in **Stall prices (₹)** for Glass, 500 ml and/or 1 L. Leave a box blank to charge the normal shop price for that option at a stall (the placeholder shows the shop price). Flavours with stall prices list them in **Your menu**. Changing stall prices doesn't affect past sales.
+
 **Important:** Recipe quantities and ingredient stock must use the same unit. The app does not automatically convert kg to grams or litres to millilitres. If you store sugarcane in kg, enter recipe usage in kg.
 
 ### Record a sale
 
-Open **New Sale**, add one or more flavours and quantities, then save. The backend calculates the order total and deducts recipe ingredients in a MongoDB transaction. If MongoDB is running as a standalone server without transaction support, sales may fail because multi-document stock changes are transactional. Use a single-node replica set for local development if needed (see below).
+Open **New Sale** and choose **Shop** or **Stall** at the top (Shop is the default). The buttons, order lines and total show the prices for that choice. Add one or more flavours and quantities, then save; the sale is recorded with that choice.
+
+At a **Stall**, each item in **Current order** has a price box. It starts at the saved stall price, or the shop price if none is saved. Type a different price to charge something else for that order only; **Reset** puts the saved price back. Custom prices don't change the saved stall prices unless you click **Save to menu**, which saves that price as the flavour's stall price for that size so future stall orders use it automatically. In **Shop** mode prices are fixed. The backend calculates the order total and deducts recipe ingredients in a MongoDB transaction. If MongoDB is running as a standalone server without transaction support, sales may fail because multi-document stock changes are transactional. Use a single-node replica set for local development if needed (see below).
 
 ### Record a purchase
 
@@ -129,7 +136,7 @@ Open **Sales Report**. Choose a period in one of three ways:
 - **Select month:** pick any month to see that whole month.
 - **Custom range:** set From and To dates and click **Apply**. Both dates are included.
 
-The report shows summary cards (revenue, average per day, orders, drinks sold, active days, average order, gross profit and net after expenses), a revenue chart, flavour performance, payment methods, a per-day or per-month breakdown with totals, and the list of sales in the period (latest 500).
+The report shows summary cards (revenue, average per day, orders, drinks sold, active days, average order, gross profit and net after expenses), a revenue chart, flavour performance, payment methods, shop vs stall (orders, revenue and gross profit for each), a per-day or per-month breakdown with totals, and the list of sales in the period (latest 500).
 
 Ranges of up to 62 days are grouped by day; longer ranges are grouped by month. The maximum range is 3 years. Dates use the server's local time zone.
 
@@ -189,7 +196,7 @@ Base URL: `http://localhost:5000/api`
 | POST | `/ingredients/:id/adjust` | Record wastage/adjustment |
 | GET/POST | `/flavours` | List/create flavours |
 | PUT/DELETE | `/flavours/:id` | Update/delete flavour |
-| GET/POST | `/sales` | List/create sales |
+| GET/POST | `/sales` | List/create sales (body: `items`, `paymentMethod`, optional `channel`: `Shop` (default) or `Stall`; at a Stall an item may include `unitPrice` to override the saved price) |
 | GET | `/purchases` | Purchase history |
 | POST | `/purchases` | Add purchase |
 | GET/POST | `/expenses` | List/create expenses |
@@ -208,6 +215,7 @@ Base URL: `http://localhost:5000/api`
 - `summary`: `revenue`, `orders`, `cups`, `ingredientCost`, `grossProfit`, `expenses`, `netResult`, `averageOrder`, `averagePerDay`, `activeDays`, `bestPeriod`
 - `series`: one entry per day or month with `label`, `revenue`, `orders`, `cups`, `ingredientCost`, `expenses`
 - `flavours`, `payments`: breakdowns sorted by revenue
+- `channels`: `{ channel, orders, revenue, ingredientCost }` for Shop and Stall, sorted by revenue (sales recorded before this feature count as Shop)
 - `sales`: up to 500 most recent sales in the range
 
 Invalid dates, a To date before the From date, or a range over 3 years return `400` with a `message`.
@@ -215,6 +223,7 @@ Invalid dates, a To date before the From date, or a range over 3 years return `4
 ## Business logic and assumptions
 
 - Sales revenue is based on the selling price saved on each sale line at the time of sale.
+- Stall sales use the flavour's stall price for the package (`stallPrices.glass`, `stallPrices.bottle500`, `stallPrices.bottle1000`) when it is set; otherwise the shop price (flavour price for Glass, ₹60 for 500 ml, ₹110 for 1 L). A `unitPrice` sent on a stall sale item replaces both; it is ignored for shop sales. Ingredient use is the same at a stall as in the shop.
 - Ingredient stock is deducted using the flavour recipe saved at the time the sale is submitted.
 - Estimated ingredient cost uses each ingredient's `unitCost` at sale time. This is a practical MVP estimate, not a full weighted-average costing ledger.
 - Gross profit = sales revenue minus estimated recipe ingredient cost.
